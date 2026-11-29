@@ -1,6 +1,8 @@
 # emoji-pick-me — plain C, no toolkit.
 #
 #   make              build ./emoji-pick-me
+#   make data         regenerate src/charmap.h and data/emoji.dat (needs
+#                     Python with Pillow and internet, see tools/gen-data.py)
 #   make install      install into ~/.local/bin (PREFIX=... to change)
 #   make clean
 
@@ -25,6 +27,10 @@ emoji-pick-me: $(OBJ)
 build/%.o: src/%.c $(PROTO_H) $(wildcard src/*.h) | build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
+# the data file is embedded with .incbin (see src/blob.c)
+build/blob.o: src/blob.c src/data.h data/emoji.dat | build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DDATA_FILE='"data/emoji.dat"' -c -o $@ $<
+
 build/%-protocol.o: build/%-protocol.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
@@ -40,8 +46,11 @@ build:
 install: emoji-pick-me
 	install -Dm755 emoji-pick-me $(DESTDIR)$(PREFIX)/bin/emoji-pick-me
 
-clean:
-	rm -rf build emoji-pick-me
+data:
+	python3 tools/gen-data.py data
 
-.PHONY: install clean
+clean:
+	rm -rf build/*.o build/*-protocol.* emoji-pick-me
+
+.PHONY: install clean data
 .SECONDARY: $(PROTO_C) $(PROTO_H)

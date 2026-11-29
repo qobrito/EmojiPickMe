@@ -152,6 +152,18 @@ static const struct glyph_src GLYPHS[] = {
     {0x2022, "..... ..... .###. .###. .###. ..... ....."}, /* • */
     {0x2026, "..... ..... ..... ..... ..... ..... #.#.#"}, /* … */
     {0x2116, "#..#. ##.#. #.##. #..#. #..#. ..... ....."}, /* № */
+    {0x00A9, ".###. #...# #.### ##..# #.### #...# .###."}, /* © */
+    {0x00AA, ".##.. ..#.. .###. ..... .###. ..... ....."}, /* ª */
+    {0x00AE, ".###. #...# ##.## ##..# ##.## #...# .###."}, /* ® */
+    {0x00B4, "...#. ..#.. ..... ..... ..... ..... ....."}, /* ´ */
+    {0x00BA, ".###. .#.#. .###. ..... .###. ..... ....."}, /* º */
+    {0x203D, ".###. #.#.# ..#.# ..##. ..#.. ..... ..#.."}, /* ‽ */
+    {0x204A, "..... ..... ####. ...#. ..#.. ..#.. ..#.."}, /* ⁊ */
+    {0x20AC, "..### .#... ####. .#... ###.. .#... ..###"}, /* € */
+    {0x2212, "..... ..... ..... ##### ..... ..... ....."}, /* − */
+    {0x266A, "..#.. ..##. ..#.# ..#.. .##.. ###.. .#..."}, /* ♪ */
+    {0x2713, "..... ....# ...#. #.#.. .#... ..... ....."}, /* ✓ */
+    {0x3012, "##### ..... ##### ..#.. ..#.. ..#.. ..#.."}, /* 〒 */
 
     /* ── Latin letters that are not "letter + mark" ── */
     {0x00C6, ".#### #.#.. #.#.. ##### #.#.. #.#.. #.###"}, /* Æ */
@@ -426,13 +438,19 @@ uint32_t font_fold(uint32_t cp)
     return e ? e->fold : cp;
 }
 
+/* joiners, variation selectors and zero-width spaces are not drawn */
+static bool invisible(uint32_t cp)
+{
+    return (cp >= 0x200B && cp <= 0x200F) || cp == 0x2060 || cp == 0xFE0E || cp == 0xFE0F ||
+           cp == 0xFEFF;
+}
+
 int font_width(const char *s)
 {
     int n = 0;
-    for (const char *p = s; *p;) {
-        utf8_next(&p);
-        n++;
-    }
+    for (const char *p = s; *p;)
+        if (!invisible(utf8_next(&p)))
+            n++;
     return n * FONT_ADVANCE;
 }
 
@@ -446,7 +464,7 @@ static struct {
 static const uint8_t *glyph_rows(uint32_t cp)
 {
     unsigned h = (cp * 2654435761u) >> 23; /* 9 bits */
-    if (cache[h].cp != cp || cp == 0) {
+    if (cache[h].cp != cp) { /* cp 0 is never drawn, so 0 can mean "empty" */
         cache[h].cp = cp;
         cache[h].ok = compose(cp, cache[h].rows);
         if (!cache[h].ok) /* unknown character: a box */
@@ -468,6 +486,8 @@ int font_draw(struct canvas *c, int x, int y, const char *s, uint32_t color, int
     int pen = x;
     for (const char *p = s; *p;) {
         uint32_t cp = utf8_next(&p);
+        if (invisible(cp))
+            continue;
         if (pen - x + FONT_ADVANCE > limit) {
             cp = 0x2026; /* … */
             p = "";

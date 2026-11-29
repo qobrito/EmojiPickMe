@@ -2,6 +2,14 @@
 """Generates the data that is compiled into emoji-pick-me.
 
     tools/gen-data.py charmap      -> src/charmap.h
+    tools/gen-data.py data [FONT]  -> data/emoji.dat
+
+data/emoji.dat holds the emoji list, their names and keywords in every
+CLDR language the pixel font can write, and a pixel-art atlas of the
+emoji pictures rendered from Noto Color Emoji (FONT, by default the
+system /usr/share/fonts/noto/NotoColorEmoji.ttf). Sources are downloaded
+once into build/gen-cache/. Needs Pillow built with raqm (for ZWJ
+sequences like 👨‍💻) and internet access.
 
 charmap.h lists every character the pixel font can draw: the glyphs drawn
 by hand in src/font.c plus all letters that Unicode decomposes into one of
@@ -115,6 +123,10 @@ def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     if cmd == "charmap":
         build_charmap()
+    elif cmd == "data":
+        import gendata
+        gendata.build(build_charmap(), sys.argv[2] if len(sys.argv) > 2 else
+                      "/usr/share/fonts/noto/NotoColorEmoji.ttf")
     else:
         print(__doc__)
         sys.exit(2)
