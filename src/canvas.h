@@ -17,10 +17,14 @@
 struct canvas {
     int w, h;
     uint32_t *px;
+    int clip_x0, clip_y0, clip_x1, clip_y1; /* drawing is limited to this */
 };
 
 bool canvas_init(struct canvas *c, int w, int h);
 void canvas_free(struct canvas *c);
+/* Limits all drawing to a rectangle; canvas_noclip() lifts it. */
+void canvas_clip(struct canvas *c, int x, int y, int w, int h);
+void canvas_noclip(struct canvas *c);
 /* Puts a pixel, blending by the colour's alpha; outside pixels are ignored. */
 void canvas_put(struct canvas *c, int x, int y, uint32_t color);
 void canvas_fill(struct canvas *c, int x, int y, int w, int h, uint32_t color);

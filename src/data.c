@@ -177,7 +177,8 @@ bool data_init(const char *lang)
         *nl = 0;
         char *f[5];
         split(line, f, 5);
-        list[i] = (struct emoji){.str = f[0], .group = f[1], .name_en = f[2], .name = ""};
+        list[i] = (struct emoji){
+            .str = f[0], .group = f[1], .name_en = f[2], .name = "", .codes = f[4]};
         en_kw[i] = f[3];
         en_codes[i] = f[4];
         line = nl + 1;

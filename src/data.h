@@ -10,6 +10,7 @@ struct emoji {
     const char *group;   /* Unicode group, e.g. "Smileys & Emotion" */
     const char *name_en; /* CLDR English name */
     const char *name;    /* name in the current language ("" if none) */
+    const char *codes;   /* gemoji shortcodes separated by '|' ("" if none) */
     /* all names, keywords and shortcodes, folded for search (see
      * search.c) and separated by '\n' */
     char *haystack;

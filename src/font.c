@@ -152,6 +152,11 @@ static const struct glyph_src GLYPHS[] = {
     {0x2022, "..... ..... .###. .###. .###. ..... ....."}, /* • */
     {0x2026, "..... ..... ..... ..... ..... ..... #.#.#"}, /* … */
     {0x2116, "#..#. ##.#. #.##. #..#. #..#. ..... ....."}, /* № */
+    {0x2190, "..... ..#.. .#... ##### .#... ..#.. ....."}, /* ← */
+    {0x2191, "..#.. .###. #.#.# ..#.. ..#.. ..#.. ....."}, /* ↑ */
+    {0x2192, "..... ..#.. ...#. ##### ...#. ..#.. ....."}, /* → */
+    {0x2193, "..... ..#.. ..#.. ..#.. #.#.# .###. ..#.."}, /* ↓ */
+    {0x21B5, "....# ....# ..#.# .#..# ##### .#... ..#.."}, /* ↵ */
     {0x00A9, ".###. #...# #.### ##..# #.### #...# .###."}, /* © */
     {0x00AA, ".##.. ..#.. .###. ..... .###. ..... ....."}, /* ª */
     {0x00AE, ".###. #...# ##.## ##..# ##.## #...# .###."}, /* ® */
@@ -478,17 +483,19 @@ void font_glyph(uint32_t cp, uint8_t rows[FONT_H])
     memcpy(rows, glyph_rows(cp), FONT_H);
 }
 
-int font_draw(struct canvas *c, int x, int y, const char *s, uint32_t color, int max_w)
+int font_draw_scaled(struct canvas *c, int x, int y, const char *s, uint32_t color, int max_w,
+                     int scale)
 {
-    int total = font_width(s);
+    int adv = FONT_ADVANCE * scale;
+    int total = font_width(s) * scale;
     bool clip = max_w > 0 && total > max_w;
-    int limit = clip ? max_w - FONT_ADVANCE : 1 << 30; /* leave room for … */
+    int limit = clip ? max_w - adv : 1 << 30; /* leave room for … */
     int pen = x;
     for (const char *p = s; *p;) {
         uint32_t cp = utf8_next(&p);
         if (invisible(cp))
             continue;
-        if (pen - x + FONT_ADVANCE > limit) {
+        if (pen - x + adv > limit) {
             cp = 0x2026; /* … */
             p = "";
         }
@@ -496,8 +503,13 @@ int font_draw(struct canvas *c, int x, int y, const char *s, uint32_t color, int
         for (int r = 0; r < FONT_H; r++)
             for (int col = 0; col < FONT_W; col++)
                 if (rows[r] & (0x10 >> col))
-                    canvas_put(c, pen + col, y + r, color);
-        pen += FONT_ADVANCE;
+                    canvas_fill(c, pen + col * scale, y + r * scale, scale, scale, color);
+        pen += adv;
     }
     return pen - x;
+}
+
+int font_draw(struct canvas *c, int x, int y, const char *s, uint32_t color, int max_w)
+{
+    return font_draw_scaled(c, x, y, s, color, max_w, 1);
 }

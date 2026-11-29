@@ -33,5 +33,8 @@ void font_glyph(uint32_t cp, uint8_t rows[FONT_H]);
 /* Draws a line of text with its top-left corner at x,y. If max_w > 0 and
  * the text is wider, it is cut with "…". Returns the width drawn. */
 int font_draw(struct canvas *c, int x, int y, const char *utf8, uint32_t color, int max_w);
+/* The same with every pixel drawn as a scale x scale square. */
+int font_draw_scaled(struct canvas *c, int x, int y, const char *utf8, uint32_t color, int max_w,
+                     int scale);
 
 #endif

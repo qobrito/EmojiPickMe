@@ -240,7 +240,7 @@ static void layer_configure(void *d, struct zwlr_layer_surface_v1 *ls, uint32_t 
 static void layer_closed(void *d, struct zwlr_layer_surface_v1 *ls)
 {
     P.closed = true;
-    push(&(struct event){.type = EV_CLOSE});
+    push(&(struct event){.type = EVENT_CLOSE});
 }
 static const struct zwlr_layer_surface_v1_listener layer_listener = {
     .configure = layer_configure,
@@ -269,7 +269,7 @@ static void toplevel_configure(void *d, struct xdg_toplevel *t, int32_t w, int32
                                struct wl_array *states) { }
 static void toplevel_close(void *d, struct xdg_toplevel *t)
 {
-    push(&(struct event){.type = EV_CLOSE});
+    push(&(struct event){.type = EVENT_CLOSE});
 }
 static void toplevel_bounds(void *d, struct xdg_toplevel *t, int32_t w, int32_t h) { }
 static void toplevel_caps(void *d, struct xdg_toplevel *t, struct wl_array *caps) { }
@@ -304,15 +304,20 @@ static void stop_repeat(void)
         timerfd_settime(P.repeat_fd, 0, &off, NULL);
 }
 
-/* Turns a key (xkb keycode = evdev code + 8) into an EV_KEY. Compose
+/* Turns a key (xkb keycode = evdev code + 8) into an EVENT_KEY. Compose
  * sequences (dead keys, Multi_key) are resolved here, so the app only
  * ever sees finished characters. */
 static void emit_key(uint32_t code)
 {
     if (!P.xkb_state)
         return;
-    struct event ev = {.type = EV_KEY, .pressed = true, .mods = current_mods()};
+    struct event ev = {.type = EVENT_KEY, .pressed = true, .mods = current_mods()};
     ev.keysym = xkb_state_key_get_one_sym(P.xkb_state, code);
+    const xkb_keysym_t *syms;
+    if (xkb_keymap_key_get_syms_by_level(P.keymap, code, 0, 0, &syms) == 1)
+        ev.base_keysym = syms[0];
+    else
+        ev.base_keysym = ev.keysym;
 
     if (P.compose) {
         xkb_compose_state_feed(P.compose, ev.keysym);
@@ -473,21 +478,21 @@ static void ptr_enter(void *d, struct wl_pointer *p, uint32_t serial, struct wl_
 {
     P.pointer_serial = serial;
     apply_cursor();
-    push(&(struct event){.type = EV_MOTION, .x = wl_fixed_to_double(x), .y = wl_fixed_to_double(y)});
+    push(&(struct event){.type = EVENT_MOTION, .x = wl_fixed_to_double(x), .y = wl_fixed_to_double(y)});
 }
 static void ptr_leave(void *d, struct wl_pointer *p, uint32_t serial, struct wl_surface *s)
 {
-    push(&(struct event){.type = EV_LEAVE});
+    push(&(struct event){.type = EVENT_LEAVE});
 }
 static void ptr_motion(void *d, struct wl_pointer *p, uint32_t time, wl_fixed_t x, wl_fixed_t y)
 {
-    push(&(struct event){.type = EV_MOTION, .x = wl_fixed_to_double(x), .y = wl_fixed_to_double(y)});
+    push(&(struct event){.type = EVENT_MOTION, .x = wl_fixed_to_double(x), .y = wl_fixed_to_double(y)});
 }
 static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t time,
                        uint32_t button, uint32_t state)
 {
     P.last_serial = serial;
-    push(&(struct event){.type = EV_BUTTON,
+    push(&(struct event){.type = EVENT_BUTTON,
                          .button = button,
                          .pressed = state == WL_POINTER_BUTTON_STATE_PRESSED,
                          .mods = current_mods()});
@@ -495,7 +500,7 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 static void ptr_axis(void *d, struct wl_pointer *p, uint32_t time, uint32_t axis, wl_fixed_t v)
 {
     if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL)
-        push(&(struct event){.type = EV_SCROLL, .dy = wl_fixed_to_double(v)});
+        push(&(struct event){.type = EVENT_SCROLL, .dy = wl_fixed_to_double(v)});
 }
 static void ptr_frame(void *d, struct wl_pointer *p) { }
 static void ptr_axis_source(void *d, struct wl_pointer *p, uint32_t src) { }
@@ -883,7 +888,7 @@ void plat_wait(int timeout_ms)
         wl_display_dispatch_pending(P.display);
     if (wl_display_flush(P.display) < 0 && errno != EAGAIN) {
         wl_display_cancel_read(P.display);
-        push(&(struct event){.type = EV_CLOSE});
+        push(&(struct event){.type = EVENT_CLOSE});
         return;
     }
     struct pollfd fds[3] = {
@@ -894,16 +899,16 @@ void plat_wait(int timeout_ms)
     int n = poll(fds, 3, timeout_ms);
     if (n > 0 && (fds[0].revents & POLLIN)) {
         if (wl_display_read_events(P.display) < 0) {
-            push(&(struct event){.type = EV_CLOSE});
+            push(&(struct event){.type = EVENT_CLOSE});
             return;
         }
     } else {
         wl_display_cancel_read(P.display);
     }
     if (n > 0 && (fds[0].revents & (POLLERR | POLLHUP)))
-        push(&(struct event){.type = EV_CLOSE});
+        push(&(struct event){.type = EVENT_CLOSE});
     if (wl_display_dispatch_pending(P.display) < 0)
-        push(&(struct event){.type = EV_CLOSE});
+        push(&(struct event){.type = EVENT_CLOSE});
 
     if (n > 0 && (fds[1].revents & POLLIN)) {
         uint64_t count = 0;
@@ -917,7 +922,7 @@ void plat_wait(int timeout_ms)
     if (n > 0 && (fds[2].revents & POLLIN)) {
         struct signalfd_siginfo si;
         while (read(P.signal_fd, &si, sizeof si) == sizeof si)
-            push(&(struct event){.type = EV_CLOSE});
+            push(&(struct event){.type = EVENT_CLOSE});
     }
     apply_size();
 }

@@ -2,3 +2,4 @@ target
 /dist
 /build
 /emoji-pick-me
+__pycache__/

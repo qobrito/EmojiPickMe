@@ -14,12 +14,12 @@
 #include <stdint.h>
 
 enum ev_type {
-    EV_KEY,      /* key press or repeat: keysym + mods, text if it types something */
-    EV_MOTION,   /* pointer moved: x, y in surface coordinates */
-    EV_BUTTON,   /* mouse button: button (BTN_*), pressed */
-    EV_SCROLL,   /* wheel / touchpad: dy in surface pixels, positive = down */
-    EV_LEAVE,    /* pointer left the window */
-    EV_CLOSE,    /* compositor closed us or we got SIGTERM/SIGINT */
+    EVENT_KEY,      /* key press or repeat: keysym + mods, text if it types something */
+    EVENT_MOTION,   /* pointer moved: x, y in surface coordinates */
+    EVENT_BUTTON,   /* mouse button: button (BTN_*), pressed */
+    EVENT_SCROLL,   /* wheel / touchpad: dy in surface pixels, positive = down */
+    EVENT_LEAVE,    /* pointer left the window */
+    EVENT_CLOSE,    /* compositor closed us or we got SIGTERM/SIGINT */
 };
 
 enum { MOD_SHIFT = 1, MOD_CTRL = 2, MOD_ALT = 4 };
@@ -27,6 +27,9 @@ enum { MOD_SHIFT = 1, MOD_CTRL = 2, MOD_ALT = 4 };
 struct event {
     enum ev_type type;
     uint32_t keysym;
+    /* the same key in the first layout without modifiers: Ctrl+, is
+     * Ctrl+comma even when the Russian layout is active */
+    uint32_t base_keysym;
     uint32_t mods;
     char text[16]; /* UTF-8, empty if the key does not type anything */
     double x, y, dy;

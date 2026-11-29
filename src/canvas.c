@@ -7,8 +7,19 @@ bool canvas_init(struct canvas *c, int w, int h)
     c->w = w;
     c->h = h;
     c->px = calloc((size_t)w * (size_t)h, sizeof *c->px);
+    canvas_noclip(c);
     return c->px != NULL;
 }
+
+void canvas_clip(struct canvas *c, int x, int y, int w, int h)
+{
+    c->clip_x0 = x < 0 ? 0 : x;
+    c->clip_y0 = y < 0 ? 0 : y;
+    c->clip_x1 = x + w > c->w ? c->w : x + w;
+    c->clip_y1 = y + h > c->h ? c->h : y + h;
+}
+
+void canvas_noclip(struct canvas *c) { canvas_clip(c, 0, 0, c->w, c->h); }
 
 void canvas_free(struct canvas *c)
 {
@@ -33,7 +44,7 @@ static inline uint32_t blend(uint32_t dst, uint32_t src)
 
 void canvas_put(struct canvas *c, int x, int y, uint32_t color)
 {
-    if (x < 0 || y < 0 || x >= c->w || y >= c->h)
+    if (x < c->clip_x0 || y < c->clip_y0 || x >= c->clip_x1 || y >= c->clip_y1)
         return;
     uint32_t *p = &c->px[(size_t)y * (size_t)c->w + (size_t)x];
     *p = blend(*p, color);
