@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=emoji-pick-me
-Comment=dmenu-style emoji picker for Wayland
-Exec=emoji-pick-me
-Icon=emoji-pick-me
-Categories=Utility;
-Terminal=false

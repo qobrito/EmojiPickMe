@@ -732,7 +732,7 @@ static void draw_settings_rows(int y_off)
         else if (r == A.hover)
             canvas_fill(&A.paper, TEXT_X - 3, y + 1, PAPER_W - TEXT_X, ROW_H - 2, HOVER);
         hline(0, PAPER_W, y + ROW_H - 1, RULE);
-        char num[4];
+        char num[12];
         snprintf(num, sizeof num, "%d", r + 1);
         font_draw(&A.paper, 10, y + 5, num, RED, 0);
         char value[96];

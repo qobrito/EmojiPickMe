@@ -22,6 +22,10 @@ static double now(void)
     return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
 }
 
+#ifndef VERSION
+#define VERSION "unknown"
+#endif
+
 static void usage(FILE *f)
 {
     fputs("usage: emoji-pick-me [--lang CODE]\n"
@@ -30,6 +34,7 @@ static void usage(FILE *f)
           "\n"
           "Opens the picker; type to search, Enter copies the emoji and closes.\n"
           "--lang CODE   language of names for this run (ru, de, sr_Latn, en...)\n"
+          "--version     print the version\n"
           "--list-langs  print the available languages\n"
           "--shot FILE   render one frame into a PNG without opening a window\n",
           f);
@@ -90,6 +95,9 @@ int main(int argc, char **argv)
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : NULL;
         if (!strcmp(a, "-h") || !strcmp(a, "--help")) {
             usage(stdout);
+            return 0;
+        } else if (!strcmp(a, "--version")) {
+            puts("emoji-pick-me " VERSION);
             return 0;
         } else if (!strcmp(a, "--list-langs")) {
             list_langs = true;

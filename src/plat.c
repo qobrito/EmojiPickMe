@@ -202,18 +202,27 @@ static void surface_leave(void *d, struct wl_surface *s, struct wl_output *o)
         out->entered = false;
     update_scale();
 }
+/* wl_surface v6 (libwayland >= 1.22) tells the preferred scale directly;
+ * built against older headers we bind v4 and use the outputs' scale */
+#ifdef WL_SURFACE_PREFERRED_BUFFER_SCALE_SINCE_VERSION
+#define COMPOSITOR_VERSION 6
 static void surface_preferred_scale(void *d, struct wl_surface *s, int32_t factor)
 {
     P.preferred_scale = factor;
     update_scale();
 }
 static void surface_preferred_transform(void *d, struct wl_surface *s, uint32_t t) { }
+#else
+#define COMPOSITOR_VERSION 4
+#endif
 
 static const struct wl_surface_listener surface_listener = {
     .enter = surface_enter,
     .leave = surface_leave,
+#ifdef WL_SURFACE_PREFERRED_BUFFER_SCALE_SINCE_VERSION
     .preferred_buffer_scale = surface_preferred_scale,
     .preferred_buffer_transform = surface_preferred_transform,
+#endif
 };
 
 static void frame_done(void *d, struct wl_callback *cb, uint32_t time)
@@ -506,8 +515,14 @@ static void ptr_frame(void *d, struct wl_pointer *p) { }
 static void ptr_axis_source(void *d, struct wl_pointer *p, uint32_t src) { }
 static void ptr_axis_stop(void *d, struct wl_pointer *p, uint32_t time, uint32_t axis) { }
 static void ptr_axis_discrete(void *d, struct wl_pointer *p, uint32_t axis, int32_t v) { }
+/* wl_seat is bound at version <= 7, so these (v8, v9) never arrive; they
+ * are listed only when the headers know them */
+#ifdef WL_POINTER_AXIS_VALUE120_SINCE_VERSION
 static void ptr_axis_value120(void *d, struct wl_pointer *p, uint32_t axis, int32_t v) { }
+#endif
+#ifdef WL_POINTER_AXIS_RELATIVE_DIRECTION_SINCE_VERSION
 static void ptr_axis_dir(void *d, struct wl_pointer *p, uint32_t axis, uint32_t dir) { }
+#endif
 
 static const struct wl_pointer_listener pointer_listener = {
     .enter = ptr_enter,
@@ -519,8 +534,12 @@ static const struct wl_pointer_listener pointer_listener = {
     .axis_source = ptr_axis_source,
     .axis_stop = ptr_axis_stop,
     .axis_discrete = ptr_axis_discrete,
+#ifdef WL_POINTER_AXIS_VALUE120_SINCE_VERSION
     .axis_value120 = ptr_axis_value120,
+#endif
+#ifdef WL_POINTER_AXIS_RELATIVE_DIRECTION_SINCE_VERSION
     .axis_relative_direction = ptr_axis_dir,
+#endif
 };
 
 static void seat_caps(void *d, struct wl_seat *s, uint32_t caps)
@@ -685,7 +704,7 @@ static void registry_global(void *d, struct wl_registry *r, uint32_t name, const
 {
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
     if (!strcmp(iface, wl_compositor_interface.name)) {
-        P.compositor_version = MIN(version, 6);
+        P.compositor_version = MIN(version, COMPOSITOR_VERSION);
         P.compositor = wl_registry_bind(r, name, &wl_compositor_interface, P.compositor_version);
     } else if (!strcmp(iface, wl_shm_interface.name)) {
         P.shm = wl_registry_bind(r, name, &wl_shm_interface, 1);

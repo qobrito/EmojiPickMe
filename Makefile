@@ -6,13 +6,14 @@
 #   make install      install into ~/.local/bin (PREFIX=... to change)
 #   make clean
 
+VERSION := 0.2.0
 CC      ?= cc
 PREFIX  ?= $(HOME)/.local
 PKGS    := wayland-client wayland-egl wayland-cursor egl glesv2 xkbcommon zlib
 CFLAGS  ?= -O2 -g
-CFLAGS  += -std=c11 -Wall -Wextra -Wno-unused-parameter -Ibuild \
+override CFLAGS += -std=c11 -Wall -Wextra -Wno-unused-parameter -Ibuild -DVERSION='"$(VERSION)"' \
            $(shell pkg-config --cflags $(PKGS))
-LDLIBS  += $(shell pkg-config --libs $(PKGS)) -lm
+override LDLIBS += $(shell pkg-config --libs $(PKGS)) -lm
 
 PROTOCOLS := protocol/xdg-shell.xml protocol/wlr-layer-shell-unstable-v1.xml
 PROTO_H   := $(patsubst protocol/%.xml,build/%-client-protocol.h,$(PROTOCOLS))
