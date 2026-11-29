@@ -50,6 +50,7 @@ Files:
 - `src/search.rs` — search and ranking
 - `src/locale.rs` — downloading and parsing CLDR localizations
 - `src/config.rs` — config and list of recent emoji
+- `packaging/` — scripts for building a portable AppImage (see [Portable build](#portable-build-appimage))
 
 ## Dependencies
 
@@ -85,6 +86,44 @@ install -Dm755 target/release/emoji-pick-me ~/.local/bin/emoji-pick-me
 ```
 
 Make sure `~/.local/bin` is in your `$PATH`. Or run without installing: `cargo run --release`.
+
+## Portable build (AppImage)
+
+To get a single executable that runs on most distributions without installing GTK4, gtk4-layer-shell or wl-clipboard, build an [AppImage](https://appimage.org/). The build runs in a Docker container on Ubuntu 22.04, so the result needs glibc ≥ 2.35 (Ubuntu 22.04+, Debian 12+, Fedora 36+, current Arch).
+
+Requirements: Docker with a running daemon (`sudo systemctl start docker`) and internet access. Nothing else is needed on the host: Rust, GTK4 and the rest are installed inside the container.
+
+```sh
+./packaging/build-appimage.sh
+```
+
+Result:
+
+- `dist/emoji-pick-me` — the AppImage itself: one executable with GTK4, gtk4-layer-shell, `wl-copy` and their libraries inside. Run it as `./emoji-pick-me`; no libfuse2 is required. If FUSE is unavailable, use `./emoji-pick-me --appimage-extract-and-run`
+- `dist/emoji-pick-me-<version>-x86_64.tar.gz` — the same file in an archive, for a GitHub release
+
+How it works (everything is in `packaging/`):
+
+- `Dockerfile` — Ubuntu 22.04 image with GTK4 dev packages, gtk4-layer-shell built from source (it is not packaged in 22.04), Rust via rustup, and [linuxdeploy](https://github.com/linuxdeploy/linuxdeploy) with its GTK and AppImage plugins
+- `build-inside.sh` — runs in the container: `cargo build --release` (into `target/appimage`), then linuxdeploy collects the binary, `wl-copy` and all their shared libraries into an AppDir and packs it into an AppImage. The GTK print backends are removed: the app does not print, and the CUPS backend loads the host's `libcolord`, which fails on newer distributions
+- `apprun-hooks/` — shell snippets sourced by the AppImage's launcher around the GTK plugin's own hook. That hook forces `GDK_BACKEND=x11` (the app would run through XWayland and lose the layer-shell overlay) and `GTK_THEME` (which breaks the dark theme setting), so `00-…-save.sh` remembers the user's values and `zz-…-restore.sh` restores them; it also puts the bundled `wl-copy` first in `$PATH`
+- `emoji-pick-me.desktop`, `emoji-pick-me.svg` — desktop entry and icon required by linuxdeploy
+- `build-appimage.sh` — builds the image, runs the build with the source mounted at `/src` (the cargo registry is cached in the `emoji-pick-me-cargo` volume), fixes file ownership and creates the archive
+
+What the target machine still needs (present on any Wayland desktop; linuxdeploy deliberately does not bundle them, so they match the host's graphics drivers): `libwayland-client`, X11/xcb, fontconfig, freetype, harfbuzz, fribidi, `xkb-data`, mesa/EGL. Plus a color emoji font, and `curl` for downloading localizations.
+
+To check the result on a clean system, extract it in a container with only those libraries and connect it to your Wayland socket:
+
+```sh
+docker run --rm -e WAYLAND_DISPLAY="$WAYLAND_DISPLAY" -e XDG_RUNTIME_DIR=/tmp/xdg \
+  -v "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY:/tmp/xdg/$WAYLAND_DISPLAY" -v "$PWD/dist:/d:ro" \
+  debian:12-slim sh -c 'apt-get update && apt-get install -y --no-install-recommends \
+    xkb-data libwayland-client0 libx11-6 libxcb1 libfontconfig1 libfreetype6 libharfbuzz0b \
+    libfribidi0 libegl1 libegl-mesa0 fonts-noto-color-emoji \
+  && cd /tmp && /d/emoji-pick-me --appimage-extract >/dev/null && ./squashfs-root/AppRun'
+```
+
+(Inside the container there is no GPU, so GTK prints an EGL warning and falls back to software rendering; that is expected.)
 
 ## Configuring niri
 
