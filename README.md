@@ -100,7 +100,7 @@ Requirements: Docker with a running daemon (`sudo systemctl start docker`) and i
 Result:
 
 - `dist/emoji-pick-me` — the AppImage itself: one executable with GTK4, gtk4-layer-shell, `wl-copy` and their libraries inside. Run it as `./emoji-pick-me`; no libfuse2 is required. If FUSE is unavailable, use `./emoji-pick-me --appimage-extract-and-run`
-- `dist/emoji-pick-me-<version>-x86_64.tar.gz` — the same file in an archive, for a GitHub release
+- `dist/emoji-pick-me-<version>-x86_64.AppImage` — the same file with the version in its name, to attach to a GitHub release. After downloading it only needs `chmod +x`
 
 How it works (everything is in `packaging/`):
 
@@ -108,7 +108,7 @@ How it works (everything is in `packaging/`):
 - `build-inside.sh` — runs in the container: `cargo build --release` (into `target/appimage`), then linuxdeploy collects the binary, `wl-copy` and all their shared libraries into an AppDir and packs it into an AppImage. The GTK print backends are removed: the app does not print, and the CUPS backend loads the host's `libcolord`, which fails on newer distributions
 - `apprun-hooks/` — shell snippets sourced by the AppImage's launcher around the GTK plugin's own hook. That hook forces `GDK_BACKEND=x11` (the app would run through XWayland and lose the layer-shell overlay) and `GTK_THEME` (which breaks the dark theme setting), so `00-…-save.sh` remembers the user's values and `zz-…-restore.sh` restores them; it also puts the bundled `wl-copy` first in `$PATH`
 - `emoji-pick-me.desktop`, `emoji-pick-me.svg` — desktop entry and icon required by linuxdeploy
-- `build-appimage.sh` — builds the image, runs the build with the source mounted at `/src` (the cargo registry is cached in the `emoji-pick-me-cargo` volume), fixes file ownership and creates the archive
+- `build-appimage.sh` — builds the image, runs the build with the source mounted at `/src` (the cargo registry is cached in the `emoji-pick-me-cargo` volume), fixes file ownership and makes the versioned copy
 
 What the target machine still needs (present on any Wayland desktop; linuxdeploy deliberately does not bundle them, so they match the host's graphics drivers): `libwayland-client`, X11/xcb, fontconfig, freetype, harfbuzz, fribidi, `xkb-data`, mesa/EGL. Plus a color emoji font, and `curl` for downloading localizations.
 
