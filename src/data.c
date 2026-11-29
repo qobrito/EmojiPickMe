@@ -66,41 +66,79 @@ static int split(char *line, char **fields, int max)
     return n;
 }
 
-/* Builds the search text of emoji i from its English fields and, if
- * given, the line of the current language. */
+/* A growing string. */
+struct buf {
+    char *s;
+    size_t len, cap;
+};
+
+static void buf_fold(struct buf *b, const char *field, size_t n)
+{
+    /* folding never more than doubles the size; +2 for '\n' and NUL */
+    if (b->len + n * 2 + 2 > b->cap) {
+        size_t cap = (b->cap ? b->cap * 2 : 256) + n * 2 + 2;
+        char *s = realloc(b->s, cap);
+        if (!s)
+            return;
+        b->s = s;
+        b->cap = cap;
+    }
+    char tmp[512];
+    if (n >= sizeof tmp)
+        n = sizeof tmp - 1;
+    memcpy(tmp, field, n);
+    tmp[n] = 0;
+    b->len += search_fold(tmp, b->s + b->len, b->cap - b->len - 1);
+    b->s[b->len++] = '\n';
+    b->s[b->len] = 0;
+}
+
+/* Appends every '|'-separated part of text as its own field. */
+static void buf_fields(struct buf *b, const char *text)
+{
+    for (const char *p = text; *p;) {
+        const char *end = strchr(p, '|');
+        size_t n = end ? (size_t)(end - p) : strlen(p);
+        if (n)
+            buf_fold(b, p, n);
+        if (!end)
+            break;
+        p = end + 1;
+    }
+}
+
+/* Builds the main search text of emoji i: English and, if given, the
+ * current language. */
 static void build_haystack(int i, const char *kw_en, const char *codes, const char *lname,
                            const char *lkw)
 {
-    struct emoji *e = &list[i];
-    const char *parts[] = {e->name_en, kw_en, codes, lname, lkw};
-    size_t len = 0;
+    struct buf b = {0};
+    const char *parts[] = {list[i].name_en, kw_en, codes, lname, lkw};
     for (int k = 0; k < 5; k++)
-        len += strlen(parts[k]) * 2 + 1; /* folding never more than doubles */
-    char *h = malloc(len + 1), *o = h;
-    if (!h)
-        return;
-    for (int k = 0; k < 5; k++) {
-        if (!*parts[k])
+        buf_fields(&b, parts[k]);
+    free(list[i].haystack);
+    list[i].haystack = b.s ? b.s : calloc(1, 1);
+}
+
+/* haystack_all comes ready-made from the generator (entry "search"): the
+ * folded names and keywords of all languages, one record per emoji ending
+ * with \x1e; the records are cut in place. */
+static char *search_blob;
+
+static void load_all_languages(void)
+{
+    search_blob = unpack("search", NULL);
+    char *p = search_blob;
+    for (int i = 0; i < count; i++) {
+        char *end = p ? strchr(p, '\x1e') : NULL;
+        if (!end) {
+            list[i].haystack_all = "";
             continue;
-        /* '|' separates keywords: each becomes its own field */
-        for (const char *p = parts[k]; *p;) {
-            const char *end = strchr(p, '|');
-            size_t n = end ? (size_t)(end - p) : strlen(p);
-            char tmp[512];
-            if (n >= sizeof tmp)
-                n = sizeof tmp - 1;
-            memcpy(tmp, p, n);
-            tmp[n] = 0;
-            o += search_fold(tmp, o, (size_t)(h + len - o));
-            *o++ = '\n';
-            p += n + (end ? 1 : 0);
-            if (!end)
-                break;
         }
+        *end = 0;
+        list[i].haystack_all = p;
+        p = end + 1;
     }
-    *o = 0;
-    free(e->haystack);
-    e->haystack = h;
 }
 
 static char **en_kw, **en_codes; /* kept to rebuild haystacks on language change */
@@ -197,6 +235,7 @@ bool data_init(const char *lang)
         p = nl + 1;
     }
 
+    load_all_languages();
     if (!data_set_lang(lang))
         data_set_lang("en");
     return true;

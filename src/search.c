@@ -1,8 +1,11 @@
-/* Every word of the query must match (AND). A word scores:
+/* Every word of the query must match (AND), in any language. A word scores:
  *   0  equal to a whole name/keyword ("fire")
  *   1  the start of a word in it ("fir" in "fire engine")
  *   2  anywhere inside ("ire")
- * Results are sorted by the sum, then by recent use, then by shorter name. */
+ * plus 3 if it matched only in a language other than English and the
+ * current one: any match in your own languages comes first (Norwegian
+ * "fire" means four). Results are sorted by the sum, then by recent use,
+ * then by shorter name. */
 #include "search.h"
 
 #include <stdbool.h>
@@ -137,6 +140,11 @@ int search_run(const char *query, const int *recent, int n_recent, int *out, int
         bool ok = true;
         for (int k = 0; k < nw && ok; k++) {
             int s = word_score(e->haystack, words[k], lens[k]);
+            if (s < 0 && e->haystack_all) {
+                s = word_score(e->haystack_all, words[k], lens[k]);
+                if (s >= 0)
+                    s += 3;
+            }
             ok = s >= 0;
             total += s;
         }

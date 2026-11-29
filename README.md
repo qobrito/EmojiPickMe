@@ -1,6 +1,6 @@
 # emoji-pick-me
 
-A dmenu-style emoji picker for Wayland, drawn as a paper scroll from a 1997 video game.
+A dmenu-style emoji picker for Wayland, drawn as a paper scroll from a 1997 video game: the sheet hangs in front of you and curls back into a roll at the top and at the bottom.
 
 Launch it, type a query, pick an emoji with the arrow keys or the mouse, press Enter: the emoji is copied to the clipboard and the scroll rolls up.
 
@@ -8,9 +8,9 @@ Written in plain C without any toolkit: the program talks to the compositor over
 
 ## Features
 
-- **Search in your language.** Names and keywords of 1923 emoji in 54 languages (all [CLDR](https://cldr.unicode.org/) languages written in Latin or Cyrillic) are built into the program, nothing is downloaded. The language is taken from `$LANG`; English names, keywords and shortcodes (`:+1:`, `thumbs_up`) always work too. Several words work as AND; case and diacritics do not matter (`ёлка` = `елка`, `zolw` finds `żółw`)
+- **Search in any language.** Names and keywords of 1923 emoji in 54 languages (all [CLDR](https://cldr.unicode.org/) languages written in Latin or Cyrillic) are built into the program, nothing is downloaded, and a query finds them in any of these languages at once: `огонь`, `fire`, `feu` and `:fire:` all give 🔥 whatever your interface language is. Matches in English and in the language of names come first. Several words work as AND; case and diacritics do not matter (`ёлка` = `елка`, `zolw` finds `żółw`)
 - **Recently used emoji** come first (can be turned off and limited)
-- **Keyboard and mouse:** hover, click, drag the paper, the wheel, click the rolls to turn a page
+- **Keyboard and mouse:** hover, click, drag the paper, the wheel, click the rolls to turn a page. The list shows each emoji's name and, below it, its shortcode (or the English name)
 - **Overlay above all windows** in the middle of the screen with the keyboard grabbed (wlr-layer-shell, like dmenu/fuzzel); closes on `Esc`, after a pick, or on a click next to the scroll
 - **One small executable**, needs only the libraries every Wayland desktop has; no emoji font, no `wl-copy`, no `curl`
 
@@ -32,7 +32,7 @@ Shortcuts work in any keyboard layout: `Ctrl+,` is the same key in the Russian l
 
 `Ctrl+,` winds the scroll to the settings page. Changes apply at once and are saved.
 
-- **Language of names** — `auto` (from `$LANG`) or any of the 54 languages. The interface itself is in Russian when the names are Russian, otherwise in English
+- **Language of names** — which language the names in the list are shown in: `auto` (from `$LANG`) or any of the 54 languages. It does not limit the search. The interface itself is in Russian or English, following `$LANG`
 - **Show recent** — yes / no
 - **Remember at most** — 1–200 recent emoji (`Shift+←/→` steps by 10)
 - **Forget recent**
@@ -50,7 +50,7 @@ Command line:
 
 ```sh
 emoji-pick-me                      # open the picker
-emoji-pick-me --lang de            # names in German for this run
+emoji-pick-me --lang de            # show names in German for this run
 emoji-pick-me --list-langs         # list the 54 languages
 emoji-pick-me --shot out.png --lang ru --query огонь   # render a frame without a window
 ```
@@ -88,7 +88,7 @@ make install        # into ~/.local/bin; PREFIX=/usr/local make install for else
 
 ### Data
 
-`data/emoji.dat` (2.5 MiB, embedded into the executable at build time) and `src/charmap.h` are generated and committed, so a normal build needs no network. To update them (new emoji, new CLDR):
+`data/emoji.dat` (4 MiB, embedded into the executable at build time) and `src/charmap.h` are generated and committed, so a normal build needs no network. To update them (new emoji, new CLDR):
 
 ```sh
 make data           # = python3 tools/gen-data.py data
@@ -101,10 +101,10 @@ This needs Python 3 with Pillow built with raqm, Noto Color Emoji (`/usr/share/f
 | File | What it does |
 |---|---|
 | `src/plat.c` | Wayland without a toolkit: layer-shell overlay (xdg-shell fallback), EGL, keyboard via xkbcommon with compose and key repeat, pointer and cursor, the clipboard, signals; one `poll` loop |
-| `src/scene.c` | the 3D scroll built from primitives every frame — rolls, lathed wooden handles, spiral roll ends, the sheet, a shadow — and the PS1 filter (vertex snapping, affine textures, 15-bit colour with Bayer dithering, scanlines, colour fringe, grain) |
+| `src/scene.c` | the 3D scroll built from primitives every frame — the sheet, the two rolls behind it that the paper curls back into, spiral roll ends, a shadow; stepped pixel-art lighting — and the PS1 filter (vertex snapping, affine textures, 15-bit colour with Bayer dithering, scanlines, colour fringe, grain) |
 | `src/app.c` | what is written on the paper (drawn by the CPU into a texture), keyboard and mouse, animations, settings |
 | `src/font.c` | the 5×7 pixel font with Latin and Cyrillic, drawn by hand; letters with diacritics are composed from a letter and a mark (`src/charmap.h`) |
-| `src/data.c`, `src/blob.c` | the embedded data (`.incbin`) and languages |
+| `src/data.c`, `src/blob.c` | the embedded data (`.incbin`): emoji, names in every language, the ready search text of all languages, pictures |
 | `src/search.c` | search and ranking |
 | `src/config.c` | settings and recent emoji, written atomically |
 | `src/offscreen.c`, `src/png.c` | `--shot`: rendering without a window into a PNG |

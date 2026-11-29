@@ -116,7 +116,8 @@ def build_charmap():
     (SRC / "charmap.h").write_text(out, encoding="utf-8")
     print(f"charmap.h: {len(entries)} characters ({len(glyphs)} drawn, "
           f"{len(entries) - len(glyphs)} composed)")
-    return set(entries)
+    # code point -> folded code point, exactly what font_fold() does in C
+    return {cp: fold(chr(cp)) for cp in entries}
 
 
 def main():

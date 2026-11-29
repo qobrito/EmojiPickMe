@@ -13,6 +13,9 @@ Entries:
                  picture atlas; emoji number i is cell i (row-major)
     langs        TSV: code \\t name of the language in itself
     lang/<code>  TSV, one line per emoji, same order: name \\t keywords|...
+    search       for every emoji, all names and keywords of all languages
+                 folded like search_fold() does (lowercase, no diacritics),
+                 without repeats; fields end with \\n, emoji end with \\x1e
 """
 import html
 import json
@@ -180,7 +183,12 @@ def tsv(s):
     return s.replace("\t", " ").replace("\n", " ")
 
 
-def build(covered, font_path):
+def fold_text(s, folds):
+    return "".join(chr(folds.get(ord(c), ord(c))) for c in s)
+
+
+def build(folds, font_path):
+    covered = set(folds)
     emoji = read_emoji_test()
     emoji, atlas, rows = render_atlas(emoji, font_path)
     print(f"emoji: {len(emoji)} with pictures, atlas {atlas.width}x{atlas.height}")
@@ -202,6 +210,7 @@ def build(covered, font_path):
     entries["atlas"] = raw
 
     langs = []
+    search = [dict() for _ in emoji]  # folded field -> None, keeps order
     for code in cldr_codes():
         if code == "en":
             continue
@@ -232,7 +241,14 @@ def build(covered, font_path):
             continue  # sr_Cyrl is just sr
         entries[f"lang/{code}"] = blob
         langs.append(f"{code}\t{own}")
+        for i, (e, _, _) in enumerate(emoji):
+            for w in [names.get(key(e), "")] + kw.get(key(e), []):
+                w = fold_text(tsv(w).strip(), folds)
+                if w:
+                    search[i][w] = None
     entries["langs"] = ("en\tEnglish\n" + "\n".join(langs) + "\n").encode()
+    entries["search"] = "".join(
+        "".join(w + "\n" for w in fields) + "\x1e" for fields in search).encode()
     print(f"languages: {len(langs) + 1}: en " + " ".join(l.split('\t')[0] for l in langs))
 
     write(entries)

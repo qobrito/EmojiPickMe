@@ -1,11 +1,13 @@
 /* The scroll, built from primitives every frame:
  *
  *   - the sheet: a flat strip at z = 0 with the paper canvas on it;
- *   - two rolls of paper (cylinders) whose front touches the sheet plane,
- *     so the paper leaves the top roll and goes into the bottom one; they
- *     turn when the paper moves;
- *   - roll ends with a spiral of rolled layers;
- *   - four wooden handles, lathed from a profile.
+ *   - two rolls of paper (cylinders) behind it: the paper curls back,
+ *     away from the camera, over the top roll and under the bottom one;
+ *     the front of each roll touches the sheet plane, so the sheet flows
+ *     into it; they turn when the paper moves;
+ *   - roll ends with a spiral of rolled layers (seen when tilted).
+ *
+ * Lighting comes in a few hard steps, like hand-shaded pixel art.
  *
  * PS1 look: vertices snap to the pixel grid, textures are mapped affinely
  * (they "swim" on tilted surfaces), the frame is rendered small and then
@@ -26,7 +28,7 @@
 #define CAM_DIST 700.0f
 #define ROLL_TEX 64   /* roll surface texture, repeats */
 #define CAP_TEX 32    /* spiral on the roll ends */
-#define ROLL_SEGS 20  /* polygons around a roll: few, it is 1997 */
+#define ROLL_SEGS 28  /* polygons around a roll: few, it is 1997 */
 #define LATHE_SEGS 10
 
 static const char *SCENE_VS =
@@ -34,23 +36,27 @@ static const char *SCENE_VS =
     "uniform mat3 u_normal;\n"
     "uniform vec2 u_res;\n"
     "uniform vec3 u_light;\n"
+    "uniform float u_shade;\n"   /* how strongly the light shapes the surface */
     "attribute vec3 a_pos;\n"
     "attribute vec3 a_normal;\n"
     "attribute vec2 a_uv;\n"
     "attribute vec4 a_color;\n"
     "varying vec3 v_uvw;\n"
     "varying vec4 v_color;\n"
+    "varying float v_lit;\n"
     "void main() {\n"
     "    vec4 p = u_mvp * vec4(a_pos, 1.0);\n"
     "    /* no subpixel precision: snap to the pixel grid */\n"
     "    vec2 ndc = p.xy / p.w;\n"
     "    ndc = floor((ndc * 0.5 + 0.5) * u_res + 0.5) / u_res * 2.0 - 1.0;\n"
     "    p.xy = ndc * p.w;\n"
-    "    /* lighting relative to a surface facing the camera: the sheet at\n"
-    "       rest gets exactly the canvas colours */\n"
+    "    /* a surface gets darker as it turns away from the viewer (so the\n"
+    "       paper curling back over a roll reads as round), plus a little\n"
+    "       light from the top left; a surface facing the camera stays\n"
+    "       exactly 1.0, so the sheet at rest has the canvas colours */\n"
     "    vec3 n = normalize(u_normal * a_normal);\n"
-    "    float lit = 1.0 + 0.6 * (dot(n, u_light) - u_light.z);\n"
-    "    v_color = vec4(a_color.rgb * lit, a_color.a);\n"
+    "    v_lit = max(1.0 - u_shade * (1.0 - n.z), 0.42) + 0.12 * (dot(n, u_light) - u_light.z);\n"
+    "    v_color = a_color;\n"
     "    /* affine texturing: uv*w and w are interpolated perspective-\n"
     "       correctly, their ratio is then linear in screen space */\n"
     "    v_uvw = vec3(a_uv * p.w, p.w);\n"
@@ -60,12 +66,21 @@ static const char *SCENE_VS =
 static const char *SCENE_FS =
     "precision mediump float;\n"
     "uniform sampler2D u_tex;\n"
+    "uniform float u_bands;\n"  /* 0 = smooth light, else that many steps */
     "varying vec3 v_uvw;\n"
     "varying vec4 v_color;\n"
+    "varying float v_lit;\n"
+    "float bayer2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }\n"
     "void main() {\n"
     "    vec4 t = texture2D(u_tex, v_uvw.xy / v_uvw.z);\n"
     "    if (t.a < 0.5) discard;\n"
-    "    gl_FragColor = vec4(clamp(t.rgb * v_color.rgb, 0.0, 1.0), 1.0);\n"
+    "    float lit = v_lit;\n"
+    "    /* hard light steps; a checker of the two neighbours at each edge */\n"
+    "    if (u_bands > 0.0) lit = floor(lit * u_bands + bayer2(gl_FragCoord.xy) * 0.5 + 0.25) / u_bands;\n"
+    "    /* shadows on paper are warm brown, not grey */\n"
+    "    vec3 shade = lit < 1.0 ? mix(vec3(0.56, 0.40, 0.25), vec3(1.0), (lit - 0.42) / 0.58)\n"
+    "                           : vec3(lit);\n"
+    "    gl_FragColor = vec4(clamp(t.rgb * v_color.rgb * shade, 0.0, 1.0), 1.0);\n"
     "}\n";
 
 /* soft shadow under the scroll: a rounded rectangle fading out */
@@ -130,7 +145,7 @@ static struct {
     GLuint paper_tex, roll_tex, cap_tex, white_tex;
     GLuint fbo, fbo_tex, fbo_depth;
     GLuint tri_vbo;
-    struct mesh paper, roll, cap, wood, shadow;
+    struct mesh paper, roll, cap, shadow;
 } S;
 
 /* ───────────── procedural textures ───────────── */
@@ -213,33 +228,30 @@ static struct vertex V(float x, float y, float z, float nx, float ny, float nz, 
 
 static const float WHITE[4] = {1, 1, 1, 1};
 
-/* a roll of paper around the x axis, centre (y, z = ROLL_R): it lies in
- * front of the sheet, which comes out from behind it */
+/* a roll of paper around the x axis, centre (y, z = -ROLL_R): behind the
+ * sheet, its front line touching the sheet's edge */
 static void add_roll(float yc, float scroll)
 {
-    const float x0 = -PAPER_W / 2.0f, x1 = PAPER_W / 2.0f, zc = ROLL_R;
+    const float x0 = -PAPER_W / 2.0f, x1 = PAPER_W / 2.0f, zc = -ROLL_R;
     const int xs = 6;
     for (int i = 0; i < ROLL_SEGS; i++) {
         float a0 = 2 * PI * (float)i / ROLL_SEGS, a1 = 2 * PI * (float)(i + 1) / ROLL_SEGS;
-        /* the back of the roll moves with the paper, so the front goes the other way */
-        float v0 = (a0 * ROLL_R + scroll) / ROLL_TEX, v1 = (a1 * ROLL_R + scroll) / ROLL_TEX;
+        /* the front of the roll moves together with the paper */
+        float v0 = (a0 * ROLL_R - scroll) / ROLL_TEX, v1 = (a1 * ROLL_R - scroll) / ROLL_TEX;
         /* angle 0 = facing the camera */
         float y0 = yc + ROLL_R * sinf(a0), z0 = zc + ROLL_R * cosf(a0);
         float y1 = yc + ROLL_R * sinf(a1), z1 = zc + ROLL_R * cosf(a1);
-        /* darker towards the silhouette, so the roll reads as round */
-        float s0 = 0.58f + 0.42f * fmaxf(cosf(a0), 0), s1 = 0.58f + 0.42f * fmaxf(cosf(a1), 0);
-        const float c0[4] = {s0, s0 * 0.98f, s0 * 0.94f, 1}, c1[4] = {s1, s1 * 0.98f, s1 * 0.94f, 1};
         for (int k = 0; k < xs; k++) {
             float xa = x0 + (x1 - x0) * (float)k / xs, xb = x0 + (x1 - x0) * (float)(k + 1) / xs;
             float ua = xa / ROLL_TEX, ub = xb / ROLL_TEX;
-            mesh_quad(&S.roll, V(xa, y0, z0, 0, sinf(a0), cosf(a0), ua, v0, c0),
-                      V(xb, y0, z0, 0, sinf(a0), cosf(a0), ub, v0, c0),
-                      V(xb, y1, z1, 0, sinf(a1), cosf(a1), ub, v1, c1),
-                      V(xa, y1, z1, 0, sinf(a1), cosf(a1), ua, v1, c1));
+            mesh_quad(&S.roll, V(xa, y0, z0, 0, sinf(a0), cosf(a0), ua, v0, WHITE),
+                      V(xb, y0, z0, 0, sinf(a0), cosf(a0), ub, v0, WHITE),
+                      V(xb, y1, z1, 0, sinf(a1), cosf(a1), ub, v1, WHITE),
+                      V(xa, y1, z1, 0, sinf(a1), cosf(a1), ua, v1, WHITE));
         }
     }
     /* the two ends, with the spiral turning with the roll */
-    float turn = scroll / ROLL_R;
+    float turn = -scroll / ROLL_R;
     for (int side = -1; side <= 1; side += 2) {
         float x = side * PAPER_W / 2.0f;
         for (int i = 0; i < ROLL_SEGS; i++) {
@@ -254,47 +266,6 @@ static void add_roll(float yc, float scroll)
             mesh_add(&S.cap, c);
             mesh_add(&S.cap, p0);
             mesh_add(&S.cap, p1);
-        }
-    }
-}
-
-/* wooden handle: a profile of (distance from the roll end, radius, shade)
- * turned around the roll axis */
-static void add_handles(float yc, float turn)
-{
-    static const struct {
-        float d, r, shade;
-    } prof[] = {
-        {0, 4.0f, 0.78f},   {10, 4.0f, 0.78f},  {10, 6.5f, 0.60f},  {11, 8.0f, 0.95f},
-        {15, 8.5f, 1.00f},  {16, 8.5f, 0.66f},  {17, 8.0f, 0.95f},  {21, 6.5f, 1.00f},
-        {24, 4.0f, 0.90f},  {25, 0.0f, 0.85f},
-    };
-    const int np = sizeof prof / sizeof *prof;
-    const float wood[3] = {0.89f, 0.72f, 0.47f};
-    const float zc = ROLL_R;
-    for (int side = -1; side <= 1; side += 2) {
-        for (int p = 0; p + 1 < np; p++) {
-            float dd = prof[p + 1].d - prof[p].d, dr = prof[p + 1].r - prof[p].r;
-            float len = sqrtf(dd * dd + dr * dr);
-            if (len == 0)
-                continue;
-            float nd = -dr / len, nr = dd / len; /* outward normal in the profile plane */
-            for (int i = 0; i < LATHE_SEGS; i++) {
-                float a0 = 2 * PI * (float)i / LATHE_SEGS + turn;
-                float a1 = 2 * PI * (float)(i + 1) / LATHE_SEGS + turn;
-                struct vertex q[4];
-                int idx[4][2] = {{p, 0}, {p, 1}, {p + 1, 1}, {p + 1, 0}};
-                for (int k = 0; k < 4; k++) {
-                    int pp = idx[k][0];
-                    float a = idx[k][1] ? a1 : a0;
-                    float sh = prof[pp].shade;
-                    float col[4] = {wood[0] * sh, wood[1] * sh, wood[2] * sh, 1};
-                    float x = side * (PAPER_W / 2.0f + prof[pp].d);
-                    q[k] = V(x, yc + prof[pp].r * sinf(a), zc + prof[pp].r * cosf(a),
-                             side * nd, nr * sinf(a), nr * cosf(a), 0.5f, 0.5f, col);
-                }
-                mesh_quad(&S.wood, q[0], q[1], q[2], q[3]);
-            }
         }
     }
 }
@@ -414,9 +385,11 @@ void scene_set_paper(const struct canvas *paper)
 }
 
 static void draw_with(GLuint prog, const struct mesh *m, GLuint tex, const mat4 mvp,
-                      const mat4 model)
+                      const mat4 model, float shade, float bands)
 {
     glUseProgram(prog);
+    glUniform1f(glGetUniformLocation(prog, "u_shade"), shade);
+    glUniform1f(glGetUniformLocation(prog, "u_bands"), bands);
     glUniformMatrix4fv(glGetUniformLocation(prog, "u_mvp"), 1, GL_FALSE, mvp);
     float nm[9] = {model[0], model[1], model[2], model[4], model[5],
                    model[6], model[8], model[9], model[10]};
@@ -435,20 +408,17 @@ void scene_draw(const struct scene_state *s, int buf_w, int buf_h, unsigned targ
     float open = s->open < 0 ? 0 : s->open > 1 ? 1 : s->open;
     float len = PAPER_H * open, yt = top_y(), yb = yt - len;
 
-    S.paper.n = S.roll.n = S.cap.n = S.wood.n = S.shadow.n = 0;
+    S.paper.n = S.roll.n = S.cap.n = S.shadow.n = 0;
     if (len >= 1)
         add_sheet(yt, len);
-    /* while the scroll opens, the bottom roll also turns as it unrolls;
-     * the rolls sit just outside the sheet, covering ROLL_OVERLAP rows */
-    float bottom = s->scroll + len - PAPER_H;
-    add_roll(yt + ROLL_R - ROLL_OVERLAP, s->scroll);
-    add_roll(yb - ROLL_R + ROLL_OVERLAP, bottom);
-    add_handles(yt + ROLL_R - ROLL_OVERLAP, s->scroll / ROLL_R);
-    add_handles(yb - ROLL_R + ROLL_OVERLAP, bottom / ROLL_R);
+    /* while the scroll opens, the bottom roll also turns as it unrolls */
+    float bottom = s->scroll - len + PAPER_H;
+    add_roll(yt, s->scroll);
+    add_roll(yb, bottom);
 
     /* shadow: a rectangle behind, a bit lower and to the right */
-    float soft = 12, sx0 = -PAPER_W / 2.0f - 26, sx1 = PAPER_W / 2.0f + 26;
-    float sy0 = yb - 2 * ROLL_R - 6, sy1 = yt + 2 * ROLL_R + 6, z = -8;
+    float soft = 12, sx0 = -PAPER_W / 2.0f - 10, sx1 = PAPER_W / 2.0f + 10;
+    float sy0 = yb - ROLL_R - 8, sy1 = yt + ROLL_R + 8, z = -2 * ROLL_R - 4;
     float w = sx1 - sx0, h = sy1 - sy0, ox = 6, oy = -8;
     mesh_quad(&S.shadow, V(sx0 + ox, sy0 + oy, z, 0, 0, 1, 0, 0, WHITE),
               V(sx1 + ox, sy0 + oy, z, 0, 0, 1, w, 0, WHITE),
@@ -458,7 +428,6 @@ void scene_draw(const struct scene_state *s, int buf_w, int buf_h, unsigned targ
     mesh_upload(&S.paper);
     mesh_upload(&S.roll);
     mesh_upload(&S.cap);
-    mesh_upload(&S.wood);
     mesh_upload(&S.shadow);
 
     mat4 mvp, model;
@@ -484,10 +453,11 @@ void scene_draw(const struct scene_state *s, int buf_w, int buf_h, unsigned targ
 
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
-    draw_with(S.scene_prog, &S.wood, S.white_tex, mvp, model);
-    draw_with(S.scene_prog, &S.roll, S.roll_tex, mvp, model);
-    draw_with(S.scene_prog, &S.cap, S.cap_tex, mvp, model);
-    draw_with(S.scene_prog, &S.paper, S.paper_tex, mvp, model);
+    /* the rolls get strong stepped light, the sheet a gentle smooth one so
+     * that its colours stay exact at rest */
+    draw_with(S.scene_prog, &S.roll, S.roll_tex, mvp, model, 1.5f, 5);
+    draw_with(S.scene_prog, &S.cap, S.cap_tex, mvp, model, 1.5f, 5);
+    draw_with(S.scene_prog, &S.paper, S.paper_tex, mvp, model, 0.6f, 0);
     glDisable(GL_DEPTH_TEST);
 
     /* 2. blown up through the filter */

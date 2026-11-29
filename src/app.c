@@ -4,11 +4,10 @@
  * uploaded as a texture:
  *
  *   ┌──────────────────────────────┐
- *   │ ЭМОДЗИ                    RU │  title, red ink, double size
- *   │ > огонь▌                     │  search line
+ *   │ > огонь▌                  RU │  search line, language of names
  *   │══════════════════════════════│  double red rule
  *   │🔥│ огонь                      │  list: picture, name,
- *   │  │ fire                       │  English name in faded ink
+ *   │  │ :fire:                     │  shortcode (or English name) faded
  *   │──┼───────────────────────────│  ruled lines, red margin line
  *   │   ...                        │
  *   │──────────────────────────────│
@@ -37,12 +36,11 @@
 /* layout of the paper, in pixels */
 #define MARGIN_X 27   /* red margin line */
 #define TEXT_X 31
-#define TITLE_Y 4
-#define SEARCH_Y 27
-#define RULE_Y 41
-#define LIST_Y 45
-#define FOOT_RULE_Y 259
-#define FOOT_Y 262
+#define SEARCH_Y 4
+#define RULE_Y 18
+#define LIST_Y 22
+#define FOOT_RULE_Y 263
+#define FOOT_Y 266
 #define LIST_H (FOOT_RULE_Y - LIST_Y)
 #define ROW_H 22
 #define PAGE (LIST_H / ROW_H - 1)
@@ -186,9 +184,9 @@ static void select_row(int row)
     ensure_visible(A.sel);
 }
 
-/* The interface speaks Russian when the names are Russian, otherwise
- * English: these are the only two translations of the few UI words. */
-static void pick_strings(void) { A.str = !strcmp(data_lang(), "ru") ? &RU : &EN; }
+/* The interface follows $LANG: Russian or English, the only two
+ * translations of the few UI words. Search does not depend on it. */
+static void pick_strings(void) { A.str = !strcmp(data_lang_from_env(), "ru") ? &RU : &EN; }
 
 static void apply_language(void)
 {
@@ -450,11 +448,10 @@ static void locate_mouse(void)
     if (!scene_locate(&A.scene, A.mx / SCENE_PIX, A.my / SCENE_PIX, &px, &py))
         return;
     float len = PAPER_H * clampf(A.scene.open, 0, 1);
-    bool across = px >= -26 && px < PAPER_W + 26; /* handles included */
-    /* the rolls are in front of the paper edges, so they go first */
-    if (across && py >= ROLL_OVERLAP - 2 * ROLL_R && py < ROLL_OVERLAP) {
+    bool across = px >= 0 && px < PAPER_W;
+    if (across && py >= -ROLL_R && py < 0) {
         A.where = ON_TOP_ROLL;
-    } else if (across && py >= len - ROLL_OVERLAP && py < len - ROLL_OVERLAP + 2 * ROLL_R) {
+    } else if (across && py >= len && py < len + ROLL_R) {
         A.where = ON_BOTTOM_ROLL;
     } else if (px >= 0 && px < PAPER_W && py >= 0 && py < len) {
         A.where = ON_PAPER;
@@ -595,15 +592,24 @@ static void make_background(void)
     }
     /* a faint coffee ring */
     {
-        int cx = 150, cy = 300, rad = 26;
+        int cx = 150, cy = 300, rad = 18;
         for (int a = 0; a < 720; a++) {
             float t = (float)a / 720 * 2 * 3.14159f;
             float rr = rad + 1.5f * sinf(t * 5) + 0.8f * sinf(t * 11);
             int x = cx + (int)(rr * cosf(t)), y = cy + (int)(rr * sinf(t));
             if (x >= 0 && x < PAPER_W) {
                 uint32_t *p = &A.bg[(y % BG_H) * PAPER_W + x];
-                *p = RGBA(CH_R(*p) - 10, CH_G(*p) - 16, CH_B(*p) - 26, 255);
+                *p = RGBA(CH_R(*p) - 4, CH_G(*p) - 7, CH_B(*p) - 12, 255);
             }
+        }
+    }
+    /* torn side edges: a few pixels are bitten out, in uneven runs */
+    for (int y = 0; y < BG_H; y++) {
+        for (int side = 0; side < 2; side++) {
+            uint32_t h = hash2((uint32_t)(y / 3 + side * 9000), 7);
+            int depth = (h % 7 == 0) ? 2 : (h % 3 == 0) ? 1 : 0;
+            for (int d = 0; d < depth; d++)
+                A.bg[y * PAPER_W + (side ? PAPER_W - 1 - d : d)] = 0;
         }
     }
 #undef RND
@@ -667,23 +673,22 @@ static void draw_list_rows(int y_off)
         if (r < recent_n) /* a red dot on the margin: recently used */
             canvas_fill(&A.paper, MARGIN_X - 1, y + 9, 3, 3, RED);
         blit_emoji(A.results[r], 5, y + 2);
+        /* name in the language of names; below it the shortcode, or the
+         * English name if there is no shortcode */
         int w = PAPER_W - TEXT_X - 4;
-        if (*e->name) {
-            font_draw(&A.paper, TEXT_X, y, e->name, INK, w);
+        font_draw(&A.paper, TEXT_X, y, *e->name ? e->name : e->name_en, INK, w);
+        if (*e->codes) {
+            char code[64];
+            size_t n = strcspn(e->codes, "|");
+            if (n > sizeof code - 3)
+                n = sizeof code - 3;
+            code[0] = ':';
+            memcpy(code + 1, e->codes, n);
+            code[n + 1] = ':';
+            code[n + 2] = 0;
+            font_draw(&A.paper, TEXT_X, y + 10, code, FADED, w);
+        } else if (*e->name) {
             font_draw(&A.paper, TEXT_X, y + 10, e->name_en, FADED, w);
-        } else {
-            font_draw(&A.paper, TEXT_X, y, e->name_en, INK, w);
-            if (*e->codes) {
-                char code[64];
-                size_t n = strcspn(e->codes, "|");
-                if (n > sizeof code - 3)
-                    n = sizeof code - 3;
-                code[0] = ':';
-                memcpy(code + 1, e->codes, n);
-                code[n + 1] = ':';
-                code[n + 2] = 0;
-                font_draw(&A.paper, TEXT_X, y + 10, code, FADED, w);
-            }
         }
     }
 }
@@ -772,20 +777,18 @@ static void draw_paper(void)
     for (int y = 0; y < PAPER_H; y++)
         canvas_put(c, MARGIN_X, y, RED_SOFT);
 
-    /* title */
-    const char *title = title_mode == MODE_LIST ? A.str->title : A.str->settings;
-    font_draw_scaled(c, 6, TITLE_Y, title, RED, 0, 2);
+    /* search line (or the name of the settings page), language of names
+     * on the right */
     char lang[16];
     snprintf(lang, sizeof lang, "%s", data_lang());
     for (char *p = lang; *p; p++)
         if (*p >= 'a' && *p <= 'z')
             *p = (char)(*p - 32);
-    font_draw(c, PAPER_W - 6 - font_width(lang), TITLE_Y + 6, lang, FADED, 0);
-
-    /* search line */
+    int lang_w = font_width(lang);
+    font_draw(c, PAPER_W - 6 - lang_w, SEARCH_Y, lang, FADED, 0);
     if (title_mode == MODE_LIST) {
         font_draw(c, 6, SEARCH_Y, ">", RED, 0);
-        int max_w = PAPER_W - TEXT_X - 10;
+        int max_w = PAPER_W - TEXT_X - 14 - lang_w;
         const char *shown = A.query;
         while (font_width(shown) > max_w) /* long query: show its end */
             utf8_next(&shown);
@@ -799,6 +802,7 @@ static void draw_paper(void)
             canvas_fill(c, TEXT_X + w, SEARCH_Y + FONT_TOP - 1, FONT_W, 9, INK);
     } else {
         font_draw(c, 6, SEARCH_Y, "~", RED, 0);
+        font_draw(c, TEXT_X, SEARCH_Y, A.str->settings, RED, 0);
     }
     hline(2, PAPER_W - 2, RULE_Y, RED);
     hline(2, PAPER_W - 2, RULE_Y + 2, RED);
@@ -812,13 +816,6 @@ static void draw_paper(void)
         draw_mode_rows(A.mode, 0);
     }
     canvas_noclip(c);
-
-    /* the rolls cast a little shade on the paper next to them */
-    for (int i = 0; i < 4; i++) {
-        uint32_t sh = RGBA(90, 70, 40, 60 - i * 14);
-        hline(0, PAPER_W, ROLL_OVERLAP + i, sh);
-        hline(0, PAPER_W, PAPER_H - 1 - ROLL_OVERLAP - i, sh);
-    }
 
     /* footer */
     hline(2, PAPER_W - 2, FOOT_RULE_Y, FADED);

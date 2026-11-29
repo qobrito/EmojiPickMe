@@ -11,15 +11,19 @@ struct emoji {
     const char *name_en; /* CLDR English name */
     const char *name;    /* name in the current language ("" if none) */
     const char *codes;   /* gemoji shortcodes separated by '|' ("" if none) */
-    /* all names, keywords and shortcodes, folded for search (see
-     * search.c) and separated by '\n' */
+    /* names, keywords and shortcodes folded for search (see search.c),
+     * separated by '\n': English and the current language ... */
     char *haystack;
+    /* ... and all the other languages, so that a query in any language
+     * finds the emoji whatever the interface language is */
+    char *haystack_all;
 };
 
 /* Unpacks the data and selects a language ("ru", "sr_Latn"; NULL, ""
  * or an unknown code = English only). */
 bool data_init(const char *lang);
-/* Switches the language of names; returns false if there is no such. */
+/* Switches the language the names are shown in (search always covers
+ * every language); returns false if there is no such language. */
 bool data_set_lang(const char *lang);
 const char *data_lang(void);
 

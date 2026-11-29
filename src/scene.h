@@ -1,5 +1,5 @@
-/* The 3D scene: a paper scroll with two rolls and wooden handles, drawn
- * into a small framebuffer and then blown up through a PS1-style filter. */
+/* The 3D scene: a paper scroll whose ends curl back into two rolls behind
+ * it, drawn into a small framebuffer and blown up through a PS1 filter. */
 #ifndef SCENE_H
 #define SCENE_H
 
@@ -9,7 +9,7 @@
 
 /* Everything is measured in pixels of the low-resolution framebuffer.
  * The window is SCENE_PIX times bigger (times the output scale). */
-#define FB_W 264
+#define FB_W 224
 #define FB_H 352
 #define SCENE_PIX 2
 #define WIN_W (FB_W * SCENE_PIX)
@@ -18,8 +18,7 @@
 /* The paper between the two rolls; the paper canvas has this size. */
 #define PAPER_W 192
 #define PAPER_H 280
-#define ROLL_R 13
-#define ROLL_OVERLAP 4 /* rows of paper hidden under each roll */
+#define ROLL_R 18
 
 struct scene_state {
     float open;           /* 0 = rolled up, 1 = fully open */
@@ -38,7 +37,8 @@ void scene_draw(const struct scene_state *s, int buf_w, int buf_h, unsigned targ
 /* Maps a point of the window (in framebuffer pixels from the top-left)
  * to paper canvas coordinates: (0,0) is the top-left corner of the paper,
  * y grows down; points off the paper give coordinates outside
- * [0,PAPER_W) x [0,PAPER_H*open) (the rolls are just above and below). */
+ * [0,PAPER_W) x [0,PAPER_H*open); the rolls are the ROLL_R rows just
+ * above and below. */
 bool scene_locate(const struct scene_state *s, float fx, float fy, float *px, float *py);
 
 #endif
